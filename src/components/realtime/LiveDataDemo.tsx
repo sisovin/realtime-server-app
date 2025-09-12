@@ -12,9 +12,10 @@ import {
   BarChart3,
   RefreshCw,
 } from "lucide-react";
+import { useRealtimeMetrics } from "@/hooks/useWebSocket";
 
 interface DataPoint {
-  timestamp: string;
+  timestamp: number;
   value: number;
   change: number;
 }
@@ -29,88 +30,76 @@ interface DataStream {
 }
 
 const LiveDataDemo = () => {
+  const { currentMetrics, metricsHistory, isConnected } = useRealtimeMetrics();
+  const [activeTab, setActiveTab] = useState("cpu");
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  // Convert real-time metrics to data streams format
   const [dataStreams, setDataStreams] = useState<DataStream[]>([
     {
       id: "cpu",
       name: "CPU Usage",
       unit: "%",
       color: "bg-blue-500",
-      data: Array(10)
-        .fill(0)
-        .map((_, i) => ({
-          timestamp: new Date(Date.now() - i * 60000).toISOString(),
-          value: Math.floor(Math.random() * 40) + 20,
-          change: Math.random() * 10 - 5,
-        })),
-      currentValue: 45,
+      data: [],
+      currentValue: 0,
     },
     {
       id: "memory",
       name: "Memory Usage",
       unit: "GB",
       color: "bg-green-500",
-      data: Array(10)
-        .fill(0)
-        .map((_, i) => ({
-          timestamp: new Date(Date.now() - i * 60000).toISOString(),
-          value: Math.floor(Math.random() * 4) + 2,
-          change: Math.random() * 2 - 1,
-        })),
-      currentValue: 4.2,
+      data: [],
+      currentValue: 0,
     },
     {
       id: "requests",
       name: "Requests/sec",
       unit: "",
       color: "bg-purple-500",
-      data: Array(10)
-        .fill(0)
-        .map((_, i) => ({
-          timestamp: new Date(Date.now() - i * 60000).toISOString(),
-          value: Math.floor(Math.random() * 200) + 100,
-          change: Math.random() * 50 - 25,
-        })),
-      currentValue: 156,
+      data: [],
+      currentValue: 0,
     },
     {
       id: "latency",
       name: "Latency",
       unit: "ms",
       color: "bg-amber-500",
-      data: Array(10)
-        .fill(0)
-        .map((_, i) => ({
-          timestamp: new Date(Date.now() - i * 60000).toISOString(),
-          value: Math.floor(Math.random() * 50) + 10,
-          change: Math.random() * 15 - 7.5,
-        })),
-      currentValue: 28,
+      data: [],
+      currentValue: 0,
     },
   ]);
 
-  const [activeTab, setActiveTab] = useState("cpu");
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<
-    "connected" | "connecting" | "disconnected"
-  >("connected");
-
-  // Simulate data updates
+  // Update data streams when new metrics arrive
   useEffect(() => {
-    const updateInterval = setInterval(() => {
+    if (currentMetrics.timestamp > 0) {
       setIsUpdating(true);
-
+      
       setTimeout(() => {
-        setDataStreams((prevStreams) => {
-          return prevStreams.map((stream) => {
-            // Generate a new data point
-            const newValue = Math.max(
-              0,
-              stream.currentValue + (Math.random() * 20 - 10),
-            );
-            const change = newValue - stream.currentValue;
+        setDataStreams(prevStreams => {
+          return prevStreams.map(stream => {
+            let newValue = 0;
+            let previousValue = stream.currentValue;
 
-            const newDataPoint = {
-              timestamp: new Date().toISOString(),
+            // Map current metrics to stream values
+            switch (stream.id) {
+              case "cpu":
+                newValue = currentMetrics.cpu;
+                break;
+              case "memory":
+                newValue = currentMetrics.memory;
+                break;
+              case "requests":
+                newValue = currentMetrics.requests;
+                break;
+              case "latency":
+                newValue = currentMetrics.latency;
+                break;
+            }
+
+            const change = newValue - previousValue;
+            const newDataPoint: DataPoint = {
+              timestamp: currentMetrics.timestamp,
               value: newValue,
               change: change,
             };
@@ -125,40 +114,23 @@ const LiveDataDemo = () => {
             };
           });
         });
-
+        
         setIsUpdating(false);
-      }, 500);
-    }, 3000);
+      }, 300);
+    }
+  }, [currentMetrics]);
 
-    // Simulate occasional connection status changes
-    const connectionInterval = setInterval(() => {
-      const statuses: Array<"connected" | "connecting" | "disconnected"> = [
-        "connected",
-        "connecting",
-        "connected",
-        "connected",
-      ];
-      const randomStatus =
-        statuses[Math.floor(Math.random() * statuses.length)];
+  const activeStream = dataStreams.find((stream) => stream.id === activeTab) || dataStreams[0];
 
-      if (randomStatus !== "connected") {
-        setConnectionStatus(randomStatus);
+  const getConnectionStatus = () => {
+    if (isConnected) return "connected";
+    return "disconnected";
+  };
 
-        // If not connected, reconnect after a short delay
-        setTimeout(() => {
-          setConnectionStatus("connected");
-        }, 2000);
-      }
-    }, 15000);
-
-    return () => {
-      clearInterval(updateInterval);
-      clearInterval(connectionInterval);
-    };
-  }, []);
-
-  const activeStream =
-    dataStreams.find((stream) => stream.id === activeTab) || dataStreams[0];
+  const getConnectionBadgeColor = () => {
+    if (isConnected) return "bg-green-500";
+    return "bg-red-500";
+  };
 
   return (
     <div className="w-full max-w-5xl mx-auto p-4 bg-background rounded-xl border">
@@ -166,21 +138,10 @@ const LiveDataDemo = () => {
         <div className="flex items-center gap-2">
           <h2 className="text-xl font-bold">Live Data Stream</h2>
           <Badge
-            variant={connectionStatus === "connected" ? "default" : "outline"}
-            className={`${
-              connectionStatus === "connected"
-                ? "bg-green-500"
-                : connectionStatus === "connecting"
-                  ? "bg-amber-500"
-                  : "bg-red-500"
-            } 
-                        text-white animate-pulse`}
+            variant={isConnected ? "default" : "outline"}
+            className={`${getConnectionBadgeColor()} text-white ${isConnected ? "animate-pulse" : ""}`}
           >
-            {connectionStatus === "connected"
-              ? "Connected"
-              : connectionStatus === "connecting"
-                ? "Connecting..."
-                : "Disconnected"}
+            {isConnected ? "Connected" : "Disconnected"}
           </Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -188,7 +149,7 @@ const LiveDataDemo = () => {
             className={`h-4 w-4 ${isUpdating ? "animate-spin" : ""}`}
           />
           <span className="text-xs text-muted-foreground">
-            {isUpdating ? "Updating..." : "Last update: Just now"}
+            {isUpdating ? "Updating..." : isConnected ? "Live updates" : "Offline"}
           </span>
         </div>
       </div>
@@ -229,7 +190,10 @@ const LiveDataDemo = () => {
                       Current {stream.name}
                     </div>
                     <span
-                      className={`text-xl font-bold ${stream.data[0]?.change > 0 ? "text-green-500" : "text-red-500"}`}
+                      className={`text-xl font-bold ${
+                        stream.data[0]?.change > 0 ? "text-green-500" : 
+                        stream.data[0]?.change < 0 ? "text-red-500" : "text-foreground"
+                      }`}
                     >
                       {stream.currentValue.toFixed(
                         stream.id === "memory" ? 1 : 0,
@@ -245,28 +209,30 @@ const LiveDataDemo = () => {
                         stream.id === "cpu" || stream.id === "memory"
                           ? stream.currentValue
                           : stream.id === "requests"
-                            ? stream.currentValue / 3
-                            : stream.currentValue / 1.5
+                            ? Math.min(stream.currentValue / 3, 100)
+                            : Math.min(stream.currentValue / 1.5, 100)
                       }
                       className="h-2"
                     />
                   </div>
-                  <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-                    <span>
-                      Min:{" "}
-                      {Math.min(...stream.data.map((d) => d.value)).toFixed(
-                        stream.id === "memory" ? 1 : 0,
-                      )}
-                      {stream.unit}
-                    </span>
-                    <span>
-                      Max:{" "}
-                      {Math.max(...stream.data.map((d) => d.value)).toFixed(
-                        stream.id === "memory" ? 1 : 0,
-                      )}
-                      {stream.unit}
-                    </span>
-                  </div>
+                  {stream.data.length > 0 && (
+                    <div className="flex justify-between mt-2 text-xs text-muted-foreground">
+                      <span>
+                        Min:{" "}
+                        {Math.min(...stream.data.map((d) => d.value)).toFixed(
+                          stream.id === "memory" ? 1 : 0,
+                        )}
+                        {stream.unit}
+                      </span>
+                      <span>
+                        Max:{" "}
+                        {Math.max(...stream.data.map((d) => d.value)).toFixed(
+                          stream.id === "memory" ? 1 : 0,
+                        )}
+                        {stream.unit}
+                      </span>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -285,6 +251,7 @@ const LiveDataDemo = () => {
                           {new Date(point.timestamp).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
+                            second: "2-digit",
                           })}
                         </span>
                         <div className="flex items-center gap-2">
@@ -294,15 +261,24 @@ const LiveDataDemo = () => {
                             )}
                             {stream.unit}
                           </span>
-                          <span
-                            className={`text-xs ${point.change >= 0 ? "text-green-500" : "text-red-500"}`}
-                          >
-                            {point.change >= 0 ? "+" : ""}
-                            {point.change.toFixed(1)}
-                          </span>
+                          {point.change !== 0 && (
+                            <span
+                              className={`text-xs ${
+                                point.change >= 0 ? "text-green-500" : "text-red-500"
+                              }`}
+                            >
+                              {point.change >= 0 ? "+" : ""}
+                              {point.change.toFixed(1)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     ))}
+                    {stream.data.length === 0 && (
+                      <div className="text-center text-muted-foreground text-sm py-4">
+                        {isConnected ? "Waiting for data..." : "No connection"}
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -310,55 +286,63 @@ const LiveDataDemo = () => {
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Visualization</CardTitle>
+                <CardTitle className="text-lg">Real-time Visualization</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="h-40 flex items-end justify-between gap-1">
-                  {stream.data
-                    .slice(0, 10)
-                    .reverse()
-                    .map((point, index) => {
-                      const maxValue =
-                        Math.max(...stream.data.map((d) => d.value)) * 1.2;
-                      const height = (point.value / maxValue) * 100;
+                  {stream.data.length > 0 ? (
+                    stream.data
+                      .slice(0, 10)
+                      .reverse()
+                      .map((point, index) => {
+                        const maxValue =
+                          Math.max(...stream.data.map((d) => d.value)) * 1.2 || 1;
+                        const height = (point.value / maxValue) * 100;
 
-                      return (
-                        <div
-                          key={index}
-                          className="relative h-full flex-1 flex flex-col justify-end group"
-                        >
-                          <div
-                            className={`${stream.color} rounded-t-sm transition-all duration-500 ease-in-out group-hover:opacity-80`}
-                            style={{ height: `${height}%` }}
-                          ></div>
-                          <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 translate-y-full opacity-0 group-hover:opacity-100 transition-opacity text-xs bg-background border rounded p-1 z-10">
-                            {point.value.toFixed(
-                              stream.id === "memory" ? 1 : 0,
-                            )}
-                            {stream.unit}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-                <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-                  {stream.data
-                    .slice(0, 10)
-                    .reverse()
-                    .map((point, index) => {
-                      if (index % 2 === 0 || index === 9) {
                         return (
-                          <span key={index}>
-                            {new Date(point.timestamp).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
+                          <div
+                            key={index}
+                            className="relative h-full flex-1 flex flex-col justify-end group"
+                          >
+                            <div
+                              className={`${stream.color} rounded-t-sm transition-all duration-500 ease-in-out group-hover:opacity-80`}
+                              style={{ height: `${height}%` }}
+                            ></div>
+                            <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 translate-y-full opacity-0 group-hover:opacity-100 transition-opacity text-xs bg-background border rounded p-1 z-10">
+                              {point.value.toFixed(
+                                stream.id === "memory" ? 1 : 0,
+                              )}
+                              {stream.unit}
+                            </div>
+                          </div>
                         );
-                      }
-                      return <span key={index}></span>;
-                    })}
+                      })
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                      {isConnected ? "Loading data..." : "Connect to view data"}
+                    </div>
+                  )}
                 </div>
+                {stream.data.length > 0 && (
+                  <div className="flex justify-between mt-2 text-xs text-muted-foreground">
+                    {stream.data
+                      .slice(0, 10)
+                      .reverse()
+                      .map((point, index) => {
+                        if (index % 2 === 0 || index === 9) {
+                          return (
+                            <span key={index}>
+                              {new Date(point.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          );
+                        }
+                        return <span key={index}></span>;
+                      })}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

@@ -10,67 +10,75 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Users, Activity, Wifi, WifiOff } from "lucide-react";
+import { useConnectionStatus } from "@/hooks/useWebSocket";
 
 interface ConnectionIndicatorProps {
   className?: string;
-  initialCount?: number;
-  isConnected?: boolean;
 }
 
 export default function ConnectionIndicator({
   className = "",
-  initialCount = 42,
-  isConnected = true,
 }: ConnectionIndicatorProps) {
-  const [connectedClients, setConnectedClients] = useState(initialCount);
-  const [connectionStatus, setConnectionStatus] = useState(isConnected);
+  const { 
+    isConnected, 
+    connectedClients, 
+    connectionHistory, 
+    serverLoad,
+    requestsPerSecond,
+    averageLatency 
+  } = useConnectionStatus();
+  
   const [pulseAnimation, setPulseAnimation] = useState(false);
 
-  // Simulate fetching connected clients data
+  // Trigger pulse animation when connection status or client count changes
   useEffect(() => {
-    if (!connectionStatus) return;
+    setPulseAnimation(true);
+    const timer = setTimeout(() => setPulseAnimation(false), 1000);
+    return () => clearTimeout(timer);
+  }, [isConnected, connectedClients]);
 
-    // Simulate periodic updates to the connected clients count
-    const interval = setInterval(() => {
-      // Random fluctuation in the number of connected clients
-      const fluctuation = Math.floor(Math.random() * 5) - 2; // -2 to +2
-      setConnectedClients((prev) => Math.max(1, prev + fluctuation));
-      setPulseAnimation(true);
-
-      // Reset pulse animation after it completes
-      setTimeout(() => setPulseAnimation(false), 1000);
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [connectionStatus]);
-
-  // Simulate occasional connection status changes
-  useEffect(() => {
-    const interval = setInterval(() => {
-      // 5% chance of connection status change
-      if (Math.random() < 0.05) {
-        setConnectionStatus((prev) => !prev);
-      }
-    }, 10000);
-
-    return () => clearInterval(interval);
-  }, []);
+  // Generate user presence indicators based on connection history
+  const generatePresenceIndicators = () => {
+    const indicators = [];
+    const maxIndicators = 10;
+    
+    for (let i = 0; i < maxIndicators; i++) {
+      const isActive = isConnected && Math.random() > 0.3;
+      const opacity = isActive ? 0.7 + Math.random() * 0.3 : 0.3;
+      const height = isActive ? 4 + Math.random() * 4 : 2;
+      
+      indicators.push(
+        <div
+          key={i}
+          className={`rounded-full transition-all duration-500 ${
+            isActive ? "bg-green-500" : "bg-gray-300 dark:bg-gray-700"
+          }`}
+          style={{
+            opacity,
+            height: `${height}px`,
+            width: '100%'
+          }}
+        />
+      );
+    }
+    return indicators;
+  };
 
   return (
     <Card className={`bg-background p-4 rounded-lg shadow-md ${className}`}>
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          {connectionStatus ? (
+          {isConnected ? (
             <Wifi className="h-6 w-6 text-green-500" />
           ) : (
             <WifiOff className="h-6 w-6 text-red-500" />
           )}
           <div>
             <h3 className="font-medium text-foreground">
-              {connectionStatus ? "Connected" : "Disconnected"}
+              {isConnected ? "Connected" : "Disconnected"}
             </h3>
             <p className="text-sm text-muted-foreground">
-              {connectionStatus
+              {isConnected
                 ? "Real-time data streaming active"
                 : "Attempting to reconnect..."}
             </p>
@@ -89,11 +97,11 @@ export default function ConnectionIndicator({
           </div>
 
           <Badge
-            variant={connectionStatus ? "default" : "outline"}
-            className={`${pulseAnimation && connectionStatus ? "animate-pulse" : ""}`}
+            variant={isConnected ? "default" : "outline"}
+            className={`${pulseAnimation && isConnected ? "animate-pulse" : ""}`}
           >
             <Activity className="h-3 w-3 mr-1" />
-            {connectionStatus ? "Live" : "Offline"}
+            {isConnected ? "Live" : "Offline"}
           </Badge>
         </div>
 
@@ -103,7 +111,9 @@ export default function ConnectionIndicator({
               <Tooltip key={i}>
                 <TooltipTrigger asChild>
                   <div
-                    className={`inline-block h-8 w-8 rounded-full ring-2 ring-background ${connectionStatus ? "" : "opacity-50"}`}
+                    className={`inline-block h-8 w-8 rounded-full ring-2 ring-background ${
+                      isConnected ? "" : "opacity-50"
+                    }`}
                     style={{
                       backgroundColor: [
                         "#FF5733",
@@ -123,28 +133,33 @@ export default function ConnectionIndicator({
               </Tooltip>
             ))}
             <div className="flex items-center justify-center h-8 w-8 rounded-full bg-primary text-primary-foreground text-xs font-medium ring-2 ring-background">
-              +{connectedClients - 5}
+              +{Math.max(0, connectedClients - 5)}
             </div>
           </TooltipProvider>
         </div>
       </div>
 
+      {/* Real-time metrics display */}
+      {isConnected && (
+        <div className="mt-4 grid grid-cols-3 gap-4 text-sm">
+          <div className="text-center">
+            <div className="font-medium">{serverLoad}%</div>
+            <div className="text-muted-foreground">Server Load</div>
+          </div>
+          <div className="text-center">
+            <div className="font-medium">{requestsPerSecond}</div>
+            <div className="text-muted-foreground">Requests/sec</div>
+          </div>
+          <div className="text-center">
+            <div className="font-medium">{averageLatency}ms</div>
+            <div className="text-muted-foreground">Latency</div>
+          </div>
+        </div>
+      )}
+
       {/* Connection indicators */}
       <div className="mt-4 grid grid-cols-10 gap-1">
-        {[...Array(10)].map((_, i) => {
-          // Randomly determine if this indicator is active based on connection status
-          const isActive = connectionStatus && Math.random() > 0.3;
-          return (
-            <div
-              key={i}
-              className={`h-1 rounded-full transition-all duration-500 ${isActive ? "bg-green-500" : "bg-gray-300 dark:bg-gray-700"}`}
-              style={{
-                opacity: isActive ? 0.7 + Math.random() * 0.3 : 0.3,
-                height: isActive ? `${4 + Math.random() * 4}px` : "2px",
-              }}
-            />
-          );
-        })}
+        {generatePresenceIndicators()}
       </div>
     </Card>
   );
